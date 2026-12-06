@@ -278,7 +278,7 @@ def format_alert(search: dict, depart: date, ret: str, it: Itinerary, v: Verdict
 - 搜尋：**{search.get('name', '')}**
 - 航線：{route}
 - 出發日：{depart.isoformat()}{f'，回程：{ret}' if ret else ''}
-- **目前價格：{cur} {it.price:,.0f}**
+- **目前價格：{cur} {it.price:,.0f}**（{search.get('adults', 1)} 位成人合計，每人約 {cur} {it.price / max(int(search.get('adults', 1)), 1):,.0f}）
 - 近期平均：{cur} {v.mean:,.0f}（標準差 {v.std:,.0f}，樣本 {v.samples} 筆）
 - 警示門檻：{cur} {v.threshold:,.0f}（平均 − {settings['z_threshold']} × 標準差）
 - 轉機：{it.stops} 次{('（' + '、'.join(it.layovers) + '）') if it.layovers else ''}，總飛行時間 {it.duration_min // 60} 小時 {it.duration_min % 60} 分
