@@ -1,0 +1,62 @@
+name: Check flight prices
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"   # 每 4 小時（UTC 0,4,8,12,16,20 點 = 台灣 8,12,16,20,0,4 點）
+  workflow_dispatch:         # 可在 Actions 頁面手動執行
+    inputs:
+      dry_run:
+        description: "試跑（不開 Issue、不寄信）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # 把價格紀錄 commit 回 repo
+  issues: write     # 低價時開 Issue
+
+concurrency:
+  group: check-prices
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Check prices
+        env:
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 選用：要額外寄 email 才需要設定這些 secrets
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python src/flight_alert.py --dry-run
+          else
+            python src/flight_alert.py
+          fi
+
+      - name: Commit price history
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then
+            echo "沒有新資料"
+          else
+            git commit -m "data: price check $(date -u +%Y-%m-%dT%H:%MZ)"
+            git pull --rebase
+            git push
+          fi

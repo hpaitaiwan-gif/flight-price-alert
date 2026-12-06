@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>機票價格警示設定</title>
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#d9dde3; --text:#1d2330; --muted:#667085; --accent:#2563eb; --danger:#c0362c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --line:#353b45; --text:#e6e8eb; --muted:#9aa3af; --accent:#5b8def; --danger:#ef6b5f; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin:16px 0; }
+  .card h2 { font-size:1.05rem; margin:0 0 12px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  label { display:flex; flex-direction:column; font-size:.85rem; color:var(--muted); gap:4px; }
+  input, select, textarea { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:7px 9px; }
+  textarea { width:100%; min-height: 240px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size:.85rem; }
+  .check { flex-direction:row; align-items:center; gap:6px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:6px; padding:7px 14px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--danger); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .usage { font-weight:600; }
+  .warn { color: var(--danger); }
+  #status { margin-top:8px; min-height:1.5em; }
+  details summary { cursor:pointer; color:var(--muted); }
+  code { background:var(--bg); padding:1px 4px; border-radius:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>✈️ 機票價格警示設定</h1>
+  <div class="muted">編輯 <code>config.yaml</code>：每 4 小時由 GitHub Actions 查價，價格異常低時開 Issue 通知你。</div>
+
+  <div class="card">
+    <h2>Repo</h2>
+    <div class="grid">
+      <label>擁有者 <input id="owner"></label>
+      <label>Repo 名稱 <input id="repo"></label>
+      <label>分支 <input id="branch" value="main"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button onclick="loadConfig()">從 GitHub 載入目前設定</button>
+      <span class="muted" id="loadInfo"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>全域設定</h2>
+    <div class="grid">
+      <label>幣別 <input id="s_currency" placeholder="TWD"></label>
+      <label>搜尋地區 gl <input id="s_gl" placeholder="tw"></label>
+      <label>語言 hl <input id="s_hl" placeholder="zh-TW"></label>
+      <label>最少樣本數（才開始警示） <input id="s_min_samples" type="number" min="5"></label>
+      <label>計算用的最近筆數 <input id="s_history_window" type="number" min="5"></label>
+      <label>標準差倍數 <input id="s_z_threshold" type="number" step="0.1" min="0"></label>
+      <label>同航班不重複通知（小時） <input id="s_alert_cooldown_hours" type="number" min="1"></label>
+      <label>Issue 要 @ 的帳號 <input id="s_github_mention"></label>
+    </div>
+  </div>
+
+  <div id="searches"></div>
+  <div class="row">
+    <button onclick="addSearch()">＋ 新增一組搜尋</button>
+    <span class="usage" id="usage"></span>
+  </div>
+
+  <div class="card">
+    <h2>儲存</h2>
+    <p class="muted" style="margin-top:0">方法一（不需權杖）：按「複製 YAML 並開啟 GitHub 編輯頁」，在打開的頁面全選貼上，按 Commit changes。</p>
+    <div class="row">
+      <button class="primary" onclick="copyAndOpen()">複製 YAML 並開啟 GitHub 編輯頁</button>
+      <button onclick="downloadYaml()">下載 config.yaml</button>
+    </div>
+    <details style="margin-top:14px">
+      <summary>方法二（選用）：用自己的權杖一鍵存檔</summary>
+      <p class="muted">到 GitHub → Settings → Developer settings → Fine-grained tokens 建立權杖，Repository access 只選這個 repo，權限只給 <b>Contents: Read and write</b>。權杖只存在你這台電腦的瀏覽器（localStorage），不會上傳到 repo 或其他地方。</p>
+      <div class="row">
+        <input id="token" type="password" placeholder="github_pat_..." style="flex:1;min-width:240px">
+        <label class="check"><input type="checkbox" id="rememberToken"> 記住在這個瀏覽器</label>
+        <button class="primary" onclick="saveWithToken()">直接存到 GitHub</button>
+        <button onclick="forgetToken()">清除權杖</button>
+      </div>
+    </details>
+    <div id="status"></div>
+    <details style="margin-top:14px">
+      <summary>預覽 YAML</summary>
+      <textarea id="preview" readonly></textarea>
+    </details>
+  </div>
+</main>
+
+<template id="searchTpl">
+  <div class="card search">
+    <h2><span class="title">搜尋</span>
+      <span class="row">
+        <label class="check"><input type="checkbox" data-k="enabled" checked> 啟用</label>
+        <button class="danger" data-act="remove">刪除</button>
+      </span>
+    </h2>
+    <div class="grid">
+      <label>名稱 <input data-k="name" placeholder="台北-東京"></label>
+      <label>出發機場（IATA，可逗號分隔） <input data-k="origin" placeholder="TPE"></label>
+      <label>抵達機場 <input data-k="destination" placeholder="NRT,HND"></label>
+      <label>行程
+        <select data-k="trip_type"><option value="one_way">單程</option><option value="round_trip">來回</option></select>
+      </label>
+      <label>來回：停留天數 <input data-k="trip_days" type="number" min="1" value="5"></label>
+      <label>出發日（起） <input data-k="date_start" type="date"></label>
+      <label>出發日（迄） <input data-k="date_end" type="date"></label>
+      <label>航空公司（IATA 兩碼，逗號分隔，空白=不限） <input data-k="airlines" placeholder="BR,CI,JX"></label>
+      <label>轉機次數上限
+        <select data-k="max_stops"><option value="0">直飛</option><option value="1">最多 1 次</option><option value="2">最多 2 次</option><option value="">不限</option></select>
+      </label>
+      <label>允許的轉機地（逗號分隔，空白=不限） <input data-k="allowed_layovers" placeholder="HKG,ICN"></label>
+      <label>艙等
+        <select data-k="travel_class"><option value="economy">經濟艙</option><option value="premium_economy">豪華經濟艙</option><option value="business">商務艙</option><option value="first">頭等艙</option></select>
+      </label>
+      <label>成人人數 <input data-k="adults" type="number" min="1" value="1"></label>
+    </div>
+  </div>
+</template>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SETTING_KEYS = ["currency","gl","hl","min_samples","history_window","z_threshold","alert_cooldown_hours","github_mention"];
+const NUMERIC = new Set(["min_samples","history_window","z_threshold","alert_cooldown_hours"]);
+const RUNS_PER_MONTH = 6 * 30; // every 4 hours
+let currentSha = null;
+
+function guessRepo() {
+  const saved = JSON.parse(localStorage.getItem("fpa_repo") || "null");
+  if (saved) return saved;
+  const host = location.hostname;
+  if (host.endsWith(".github.io")) {
+    const owner = host.replace(".github.io", "");
+    const repo = location.pathname.split("/").filter(Boolean)[0] || owner + ".github.io";
+    return { owner, repo, branch: "main" };
+  }
+  return { owner: "", repo: "flight-price-alert", branch: "main" };
+}
+function repoInfo() {
+  const r = { owner: $("owner").value.trim(), repo: $("repo").value.trim(), branch: $("branch").value.trim() || "main" };
+  localStorage.setItem("fpa_repo", JSON.stringify(r));
+  return r;
+}
+
+const list = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).map(s => String(s).trim().toUpperCase()).filter(Boolean);
+
+function addSearch(s = {}) {
+  const node = $("searchTpl").content.firstElementChild.cloneNode(true);
+  const dates = s.depart_dates || {};
+  const vals = {
+    enabled: s.enabled !== false, name: s.name || "", origin: list(s.origin).join(","),
+    destination: list(s.destination).join(","), trip_type: s.trip_type || "one_way", trip_days: s.trip_days ?? 5,
+    date_start: Array.isArray(dates) ? dates[0] : (dates.start || ""), date_end: Array.isArray(dates) ? dates[dates.length-1] : (dates.end || dates.start || ""),
+    airlines: list(s.airlines).join(","), max_stops: s.max_stops === undefined || s.max_stops === null ? "" : String(s.max_stops),
+    allowed_layovers: list(s.allowed_layovers).join(","), travel_class: s.travel_class || "economy", adults: s.adults ?? 1,
+  };
+  node.querySelectorAll("[data-k]").forEach(el => {
+    const v = vals[el.dataset.k];
+    if (el.type === "checkbox") el.checked = !!v; else if (v !== undefined) el.value = v;
+  });
+  node.querySelector("[data-act=remove]").onclick = () => { node.remove(); refresh(); };
+  node.addEventListener("input", refresh);
+  $("searches").appendChild(node);
+  refresh();
+}
+
+function readSearch(node) {
+  const g = (k) => node.querySelector(`[data-k=${k}]`);
+  const s = {
+    name: g("name").value.trim() || `${g("origin").value}-${g("destination").value}`,
+    enabled: g("enabled").checked,
+    origin: list(g("origin").value).join(","),
+    destination: list(g("destination").value).join(","),
+    trip_type: g("trip_type").value,
+  };
+  if (s.trip_type === "round_trip") s.trip_days = Number(g("trip_days").value) || 7;
+  const start = g("date_start").value, end = g("date_end").value || start;
+  s.depart_dates = { start, end };
+  s.airlines = list(g("airlines").value);
+  if (g("max_stops").value !== "") s.max_stops = Number(g("max_stops").value);
+  s.allowed_layovers = list(g("allowed_layovers").value);
+  s.travel_class = g("travel_class").value;
+  s.adults = Number(g("adults").value) || 1;
+  return s;
+}
+
+function buildConfig() {
+  const settings = {};
+  SETTING_KEYS.forEach(k => {
+    const v = $("s_" + k).value.trim();
+    if (v !== "") settings[k] = NUMERIC.has(k) ? Number(v) : v;
+  });
+  return { settings, searches: [...document.querySelectorAll(".search")].map(readSearch) };
+}
+
+function countDays(s) {
+  const today = new Date(); today.setHours(0,0,0,0);
+  const a = new Date(s.depart_dates.start), b = new Date(s.depart_dates.end);
+  if (isNaN(a) || isNaN(b)) return 0;
+  let n = 0;
+  for (let d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) if (d >= today) n++;
+  return n;
+}
+
+function validate(cfg) {
+  const errs = [];
+  cfg.searches.forEach((s, i) => {
+    const tag = `第 ${i+1} 組（${s.name}）`;
+    if (!/^[A-Z]{3}(,[A-Z]{3})*$/.test(s.origin)) errs.push(`${tag}：出發機場要是 3 碼 IATA 代碼`);
+    if (!/^[A-Z]{3}(,[A-Z]{3})*$/.test(s.destination)) errs.push(`${tag}：抵達機場要是 3 碼 IATA 代碼`);
+    if (!s.depart_dates.start) errs.push(`${tag}：請填出發日`);
+    else if (s.depart_dates.end < s.depart_dates.start) errs.push(`${tag}：出發日迄不能早於起`);
+    if (s.airlines.some(a => !/^[A-Z0-9]{2}$/.test(a))) errs.push(`${tag}：航空公司要是 2 碼 IATA 代碼`);
+  });
+  return errs;
+}
+
+function header() {
+  return "# 機票價格警示設定檔（由設定頁產生）\n# 每 4 小時跑一次 = 每組「搜尋 × 出發日」每月約 180 次 SerpAPI 查詢。\n\n";
+}
+function toYaml(cfg) { return header() + jsyaml.dump(cfg, { lineWidth: -1, noRefs: true, quotingType: '"' }); }
+
+function refresh() {
+  const cfg = buildConfig();
+  document.querySelectorAll(".search").forEach((n, i) => n.querySelector(".title").textContent = `搜尋 ${i+1}`);
+  const active = cfg.searches.filter(s => s.enabled);
+  const queries = active.reduce((n, s) => n + countDays(s), 0);
+  $("usage").innerHTML = `預估：每次 ${queries} 次查詢，每月約 <span class="${queries*RUNS_PER_MONTH > 250 ? "warn" : ""}">${(queries*RUNS_PER_MONTH).toLocaleString()}</span> 次 SerpAPI 用量`;
+  $("preview").value = toYaml(cfg);
+}
+
+function setStatus(msg, bad = false) { $("status").innerHTML = msg; $("status").className = bad ? "warn" : "muted"; }
+
+function fromBase64Utf8(b64) { return new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\n/g, "")), c => c.charCodeAt(0))); }
+function toBase64Utf8(str) { let bin = ""; new TextEncoder().encode(str).forEach(b => bin += String.fromCharCode(b)); return btoa(bin); }
+
+function apiHeaders() {
+  const h = { Accept: "application/vnd.github+json" };
+  const t = $("token").value.trim();
+  if (t) h.Authorization = `Bearer ${t}`;
+  return h;
+}
+
+async function loadConfig() {
+  const { owner, repo, branch } = repoInfo();
+  if (!owner || !repo) return setStatus("請先填 repo 擁有者與名稱", true);
+  $("loadInfo").textContent = "載入中…";
+  try {
+    const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/config.yaml?ref=${branch}`, { headers: apiHeaders(), cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    currentSha = j.sha;
+    const cfg = jsyaml.load(fromBase64Utf8(j.content)) || {};
+    const st = cfg.settings || {};
+    SETTING_KEYS.forEach(k => $("s_" + k).value = st[k] ?? "");
+    $("searches").innerHTML = "";
+    (cfg.searches || []).forEach(addSearch);
+    if (!(cfg.searches || []).length) addSearch();
+    $("loadInfo").textContent = `已載入（${new Date().toLocaleString()}）`;
+  } catch (e) {
+    $("loadInfo").textContent = "";
+    setStatus(`載入失敗：${e.message}。請確認 repo 名稱正確且為公開。`, true);
+  }
+}
+
+function checkedYaml() {
+  const cfg = buildConfig();
+  const errs = validate(cfg);
+  if (errs.length) { setStatus("請先修正：<br>" + errs.join("<br>"), true); return null; }
+  return toYaml(cfg);
+}
+
+async function copyAndOpen() {
+  const y = checkedYaml(); if (!y) return;
+  const { owner, repo, branch } = repoInfo();
+  try { await navigator.clipboard.writeText(y); setStatus("已複製 YAML。在新開的 GitHub 頁面全選（Ctrl/Cmd+A）後貼上，再按 Commit changes。"); }
+  catch { $("preview").closest("details").open = true; setStatus("無法自動複製，請從下方預覽框手動複製。", true); }
+  window.open(`https://github.com/${owner}/${repo}/edit/${branch}/config.yaml`, "_blank");
+}
+
+function downloadYaml() {
+  const y = checkedYaml(); if (!y) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([y], { type: "text/yaml" }));
+  a.download = "config.yaml"; a.click();
+}
+
+async function saveWithToken() {
+  const y = checkedYaml(); if (!y) return;
+  const token = $("token").value.trim();
+  if (!token) return setStatus("請先貼上權杖", true);
+  if ($("rememberToken").checked) localStorage.setItem("fpa_token", token); else localStorage.removeItem("fpa_token");
+  const { owner, repo, branch } = repoInfo();
+  setStatus("儲存中…");
+  try {
+    const url = `https://api.github.com/repos/${owner}/${repo}/contents/config.yaml`;
+    if (!currentSha) {
+      const r0 = await fetch(`${url}?ref=${branch}`, { headers: apiHeaders(), cache: "no-store" });
+      if (r0.ok) currentSha = (await r0.json()).sha;
+    }
+    const body = { message: "config: update via settings page", content: toBase64Utf8(y), branch };
+    if (currentSha) body.sha = currentSha;
+    const r = await fetch(url, { method: "PUT", headers: { ...apiHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`);
+    currentSha = j.content.sha;
+    setStatus(`✅ 已存檔：<a href="${j.commit.html_url}" target="_blank">查看 commit</a>。下次排程就會用新設定（也可到 Actions 手動執行）。`);
+  } catch (e) {
+    setStatus(`存檔失敗：${e.message}${/sha|conflict/i.test(e.message) ? "（設定已在別處被修改，請先重新載入）" : ""}`, true);
+  }
+}
+
+function forgetToken() { localStorage.removeItem("fpa_token"); $("token").value = ""; $("rememberToken").checked = false; setStatus("已清除權杖"); }
+
+(function init() {
+  const r = guessRepo();
+  $("owner").value = r.owner; $("repo").value = r.repo; $("branch").value = r.branch || "main";
+  const t = localStorage.getItem("fpa_token");
+  if (t) { $("token").value = t; $("rememberToken").checked = true; }
+  document.querySelectorAll("[id^=s_]").forEach(el => el.addEventListener("input", refresh));
+  if (r.owner && r.repo) loadConfig(); else addSearch();
+})();
+</script>
+</body>
+</html>
