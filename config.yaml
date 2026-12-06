@@ -19,7 +19,7 @@ searches:
     origin: TPE                # 出發機場（IATA 代碼，可用逗號分隔多個）
     destination: NRT,HND       # 抵達機場
     trip_type: round_trip         # one_way（單程）或 round_trip（來回）
-    trip_days: 5               # 來回票才用：出發後幾天回程
+    trip_days: 4               # 來回票才用：出發後幾天回程
     depart_dates:              # 出發日期區間（每一天都會查一次）
       start: "2027-02-10"
       end: "2027-02-14"
