@@ -11,6 +11,7 @@ settings:
   z_threshold: 1.5       # 價格 < 平均 − z_threshold × 標準差 才通知
   alert_cooldown_hours: 24   # 同一航班多久內不重複通知
   github_mention: hpaitaiwan-gif   # Issue 內文 @ 這個帳號，確保收到 email；留空則不 @
+  deep_search: true      # true = 結果與 Google Flights 網頁版一致（較慢但較準）
 
 searches:
   - name: 台北-東京 範例

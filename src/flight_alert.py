@@ -42,6 +42,7 @@ DEFAULT_SETTINGS = {
     "z_threshold": 1.5,
     "alert_cooldown_hours": 24,
     "github_mention": "",
+    "deep_search": True,
 }
 
 
@@ -89,6 +90,9 @@ def build_params(search: dict, settings: dict, depart: date) -> dict:
         "travel_class": CLASS_PARAM.get(str(search.get("travel_class", "economy")), 1),
         "sort_by": 2,  # price
     }
+    if settings.get("deep_search", True):
+        # match what the Google Flights website shows (slower, but closer to real prices)
+        params["deep_search"] = "true"
     if search.get("trip_type", "one_way") == "round_trip":
         params["type"] = 1
         params["return_date"] = (depart + timedelta(int(search.get("trip_days", 7)))).isoformat()
@@ -285,7 +289,7 @@ def format_alert(search: dict, depart: date, ret: str, it: Itinerary, v: Verdict
 
 [在 Google Flights 查看]({gf_url})
 
-_價格會變動，請以訂票時為準。同一航班 {settings['alert_cooldown_hours']} 小時內不會重複通知。_
+_價格會變動，請以訂票時為準。{'來回票價是「這班去程＋最便宜的回程」的總價，實際選的回程可能更貴。' if ret else ''}廉航票價通常不含託運行李與選位。同一航班 {settings['alert_cooldown_hours']} 小時內不會重複通知。_
 """
     return title, body
 
