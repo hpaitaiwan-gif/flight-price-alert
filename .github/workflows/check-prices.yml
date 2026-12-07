@@ -2,7 +2,10 @@ name: Check flight prices
 
 on:
   schedule:
-    - cron: "17 */4 * * *"  # 每 4 小時的第 17 分（UTC 0,4,8,12,16,20 點 = 台灣 8,12,16,20,0,4 點）；避開整點較不會被 GitHub 略過
+    # GitHub 的排程常會延遲或略過，所以每小時第 17 分都嘗試一次；
+    # 程式會檢查距離上次查價是否已滿 3.5 小時，未滿就直接略過，不會多用 SerpAPI 額度。
+    # 實際查價頻率仍是約每 4 小時一次。
+    - cron: "17 * * * *"
   workflow_dispatch:         # 可在 Actions 頁面手動執行
     inputs:
       dry_run:
@@ -43,6 +46,8 @@ jobs:
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             python src/flight_alert.py --dry-run
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            python src/flight_alert.py --min-interval-hours 3.5
           else
             python src/flight_alert.py
           fi

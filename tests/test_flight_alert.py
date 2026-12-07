@@ -25,6 +25,7 @@ def tmp_repo(tmp_path, monkeypatch):
     monkeypatch.setattr(fa, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(fa, "HISTORY_DIR", tmp_path / "data" / "history")
     monkeypatch.setattr(fa, "ALERT_STATE", tmp_path / "data" / "alerts_sent.json")
+    monkeypatch.setattr(fa, "LAST_RUN", tmp_path / "data" / "last_run.txt")
     for k in ("GITHUB_TOKEN", "GITHUB_REPOSITORY", "SMTP_USER", "GITHUB_STEP_SUMMARY"):
         monkeypatch.delenv(k, raising=False)
     cfg = tmp_path / "config.yaml"
@@ -138,3 +139,18 @@ def test_csv_migration_adds_adults(tmp_repo):
     fa.append_history(p, [dict(zip(fa.CSV_FIELDS, ["t2", "s", "TPE", "NRT", "2027-03-01", "", "90", "TWD", "A", "X1", "0", "", "60", "2"]))])
     lines = p.read_text(encoding="utf-8").splitlines()
     assert lines[0].endswith(",adults") and lines[1].endswith(",") and lines[2].endswith(",2")
+
+
+def test_last_run_time(tmp_repo):
+    tmp, cfg = tmp_repo
+    assert fa.last_run_time(tmp / "data" / "history") is None
+    t = datetime(2027, 1, 1, 8, tzinfo=timezone.utc)
+    fa.run(cfg, now=t, fetcher=lambda p: make_response(10000))
+    assert fa.last_run_time(tmp / "data" / "history") == t
+
+
+def test_last_run_file_written_even_without_results(tmp_repo):
+    tmp, cfg = tmp_repo
+    t = datetime(2027, 1, 1, 8, tzinfo=timezone.utc)
+    fa.run(cfg, now=t, fetcher=lambda p: {})
+    assert (tmp / "data" / "last_run.txt").read_text().strip() == t.isoformat()

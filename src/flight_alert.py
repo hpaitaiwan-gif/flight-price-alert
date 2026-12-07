@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 HISTORY_DIR = DATA_DIR / "history"
 ALERT_STATE = DATA_DIR / "alerts_sent.json"
+LAST_RUN = DATA_DIR / "last_run.txt"
 SERPAPI_URL = "https://serpapi.com/search"
 
 STOPS_PARAM = {0: 1, 1: 2, 2: 3}  # our max_stops -> SerpAPI "stops" filter
@@ -412,6 +413,8 @@ def run(config_path: Path, dry_run: bool = False, now: datetime | None = None, f
             )
 
     save_alert_state(state, now)
+    if queries:
+        LAST_RUN.write_text(run_at + "\n", encoding="utf-8")
     summary.append(f"\n本次共 {queries} 次 SerpAPI 查詢，{errors} 次失敗。")
     text = "\n".join(summary)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -421,11 +424,35 @@ def run(config_path: Path, dry_run: bool = False, now: datetime | None = None, f
     return 1 if queries and errors == queries else 0
 
 
+def last_run_time(history_dir: Path | None = None) -> datetime | None:
+    """Latest run_at found in the price history, or None if there is none."""
+    latest = None
+    if history_dir is None and LAST_RUN.exists():
+        try:
+            latest = datetime.fromisoformat(LAST_RUN.read_text(encoding="utf-8").strip())
+        except ValueError:
+            pass
+    for path in (history_dir or HISTORY_DIR).glob("*/*.csv"):
+        with open(path, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                t = datetime.fromisoformat(row["run_at"])
+                if latest is None or t > latest:
+                    latest = t
+    return latest
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
     ap.add_argument("--dry-run", action="store_true", help="不開 Issue、不寄信")
+    ap.add_argument("--min-interval-hours", type=float, default=0,
+                    help="距離上次查價不到這麼多小時就略過（避免多次觸發浪費 SerpAPI 額度）")
     args = ap.parse_args()
+    if args.min_interval_hours > 0:
+        last = last_run_time()
+        if last and datetime.now(timezone.utc) - last < timedelta(hours=args.min_interval_hours):
+            print(f"上次查價在 {last.isoformat()}，未滿 {args.min_interval_hours} 小時，本次略過。")
+            sys.exit(0)
     sys.exit(run(Path(args.config), dry_run=args.dry_run))
 
 
