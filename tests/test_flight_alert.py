@@ -114,3 +114,27 @@ def test_missing_key(tmp_repo, monkeypatch):
     _, cfg = tmp_repo
     monkeypatch.delenv("SERPAPI_KEY", raising=False)
     assert fa.run(cfg) == 1
+
+
+def test_export_json(tmp_repo):
+    import export_json
+    tmp, cfg = tmp_repo
+    start = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    for n in range(3):
+        fa.run(cfg, now=start + timedelta(hours=4 * n), fetcher=lambda p, pr=10000 + n: make_response(pr))
+    out = tmp / "prices.json"
+    d = export_json.export(tmp / "data" / "history", out, cfg)
+    g = d["groups"][0]
+    assert len(d["groups"]) == 1 and g["depart_date"] == "2027-03-01"
+    assert {r[1] for r in g["rows"]} == {"EVA Air"} and len(g["rows"]) == 6
+    assert g["rows"][0][3] == 10000 and g["rows"][0][5] == 1
+
+
+def test_csv_migration_adds_adults(tmp_repo):
+    tmp, _ = tmp_repo
+    p = tmp / "old.csv"
+    old_fields = fa.CSV_FIELDS[:-1]
+    p.write_text(",".join(old_fields) + "\n" + ",".join(["2027-01-01T00:00:00+00:00", "s", "TPE", "NRT", "2027-03-01", "", "100", "TWD", "A", "X1", "0", "", "60"]) + "\n", encoding="utf-8")
+    fa.append_history(p, [dict(zip(fa.CSV_FIELDS, ["t2", "s", "TPE", "NRT", "2027-03-01", "", "90", "TWD", "A", "X1", "0", "", "60", "2"]))])
+    lines = p.read_text(encoding="utf-8").splitlines()
+    assert lines[0].endswith(",adults") and lines[1].endswith(",") and lines[2].endswith(",2")

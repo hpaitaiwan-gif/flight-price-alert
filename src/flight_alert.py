@@ -30,7 +30,7 @@ STOPS_PARAM = {0: 1, 1: 2, 2: 3}  # our max_stops -> SerpAPI "stops" filter
 CLASS_PARAM = {"economy": 1, "premium_economy": 2, "business": 3, "first": 4}
 CSV_FIELDS = [
     "run_at", "search", "origin", "destination", "depart_date", "return_date",
-    "price", "currency", "airlines", "flight_numbers", "stops", "layovers", "duration_min",
+    "price", "currency", "airlines", "flight_numbers", "stops", "layovers", "duration_min", "adults",
 ]
 
 DEFAULT_SETTINGS = {
@@ -189,9 +189,18 @@ def history_path(origin: str, destination: str, depart: date) -> Path:
 
 def append_history(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        with open(path, newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            if reader.fieldnames != CSV_FIELDS:  # older file: migrate to the current columns
+                old_rows = list(reader)
+                with open(path, "w", newline="", encoding="utf-8") as out:
+                    w = csv.DictWriter(out, fieldnames=CSV_FIELDS, extrasaction="ignore")
+                    w.writeheader()
+                    w.writerows(old_rows)
     new = not path.exists()
     with open(path, "a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+        w = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
         if new:
             w.writeheader()
         w.writerows(rows)
@@ -373,7 +382,7 @@ def run(config_path: Path, dry_run: bool = False, now: datetime | None = None, f
                 "depart_date": depart.isoformat(), "return_date": ret, "price": f"{i.price:.0f}",
                 "currency": settings["currency"], "airlines": "/".join(i.airlines),
                 "flight_numbers": i.key, "stops": i.stops, "layovers": "/".join(i.layovers),
-                "duration_min": i.duration_min,
+                "duration_min": i.duration_min, "adults": int(search.get("adults", 1)),
             } for i in items])
 
             status = verdict.reason

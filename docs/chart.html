@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>票價圖表</title>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f6f7f9; --surface-1: #ffffff; --line: #d9dde3; --grid: #eceef1;
+    --text-primary: #191919; --text-secondary: #666666; --accent: #257de0;
+    --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#ec4647;
+    --other: #a3a3a3; --overall: #191919; --threshold: #666666;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #111111; --surface-1: #191919; --line: #383838; --grid: #2a2a2a;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced;
+      --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263;
+      --other: #6b6b6b; --overall: #efefef; --threshold: #9c9c9c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root { min-height: 100vh; background: var(--page); color: var(--text-primary);
+    font-family: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; line-height: 1.5; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  a { color: var(--accent); }
+  .muted { color: var(--text-secondary); font-size: .875rem; }
+  .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; }
+  label.f { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; color: var(--text-secondary); }
+  select, input[type=date] { font: inherit; color: var(--text-primary); background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  select { min-width: 280px; max-width: 100%; }
+  button { font: inherit; font-size: .85rem; border: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .seg { display: flex; gap: 4px; }
+  .airlines { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
+  .airlines label { display: flex; align-items: center; gap: 6px; font-size: .875rem; cursor: pointer; }
+  .sw { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .sw.dash { background: none !important; border-top: 2px dashed var(--threshold); height: 0; }
+  .sw.dot { height: 8px; width: 8px; border-radius: 50%; }
+  #chart { width: 100%; height: 520px; }
+  #note { min-height: 1.4em; }
+  table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--text-secondary); font-weight: 600; }
+  td.num, th.num { text-align: right; }
+  details summary { cursor: pointer; color: var(--text-secondary); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+  <h1>📈 票價圖表</h1>
+  <div class="muted">X 軸為抓取時間（台灣時間），Y 軸為<b>每人</b>票價。每條線是一家航空公司在每次抓取時的最低價。
+    <a href="./">← 回設定頁</a></div>
+
+  <div class="card">
+    <div class="filters">
+      <label class="f">航線 / 出發日
+        <select id="group"></select>
+      </label>
+      <label class="f">開始日期 <input type="date" id="from"></label>
+      <label class="f">結束日期 <input type="date" id="to"></label>
+      <div class="seg" role="group" aria-label="快速時間範圍">
+        <button data-range="7">最近 7 天</button>
+        <button data-range="30">最近 30 天</button>
+        <button data-range="all" aria-pressed="true">全部</button>
+      </div>
+    </div>
+    <div class="airlines" id="airlines"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="selAll">全選航空公司</button>
+      <button id="selNone">全部取消</button>
+      <button id="selCheap">只看最便宜 5 家</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="chart" role="img" aria-label="每人票價隨抓取時間變化的折線圖"></div>
+    <div class="muted" id="note"></div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>表格檢視（目前篩選範圍）</summary>
+      <div style="overflow-x:auto; margin-top:10px"><table id="table"></table></div>
+    </details>
+    <div class="muted" id="meta" style="margin-top:8px"></div>
+  </div>
+</main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SLOTS = 8;
+let DATA = null, group = null, colorOf = {}, airlineOrder = [];
+const selected = new Set();
+const state = { from: null, to: null };
+
+const css = (name) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+const fmtTime = (iso) => new Date(iso).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+const esc = (v) => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmtNum = (n) => Math.round(n).toLocaleString("zh-TW");
+const dayStr = (d) => new Date(d).toLocaleDateString("sv-SE", { timeZone: "Asia/Taipei" }); // YYYY-MM-DD in Taipei
+
+function groupLabel(g) {
+  const md = (s) => s ? s.slice(5).replace("-", "/") : "";
+  const trip = g.return_date ? `${md(g.depart_date)} 去 → ${md(g.return_date)} 回` : `${md(g.depart_date)} 單程`;
+  return `${g.search}｜${g.origin} → ${g.destination}｜${trip}`;
+}
+
+async function init() {
+  try {
+    const r = await fetch("prices.json", { cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    DATA = await r.json();
+  } catch (e) {
+    $("note").textContent = `讀取 prices.json 失敗（${e.message}）。資料會在下一次 Actions 執行後產生。`;
+    return;
+  }
+  if (!DATA.groups.length) { $("note").textContent = "還沒有任何價格紀錄。"; return; }
+  $("meta").textContent = `資料更新：${new Date(DATA.generated_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })}（台灣時間）`;
+  // default: the group with the most recent data, then the most samples
+  const latest = (g) => g.rows.reduce((m, r) => r[0] > m ? r[0] : m, "");
+  const sorted = [...DATA.groups].sort((a, b) => latest(b).localeCompare(latest(a)) || b.rows.length - a.rows.length);
+  DATA.groups.forEach((g, i) => $("group").add(new Option(groupLabel(g), i)));
+  $("group").value = DATA.groups.indexOf(sorted[0]);
+  $("group").onchange = () => selectGroup(true);
+  $("from").onchange = () => { state.from = $("from").value || null; pressRange(null); draw(); };
+  $("to").onchange = () => { state.to = $("to").value || null; pressRange(null); draw(); };
+  document.querySelectorAll("[data-range]").forEach(b => b.onclick = () => setRange(b.dataset.range));
+  $("selAll").onclick = () => { airlineOrder.forEach(a => selected.add(a)); syncChecks(); draw(); };
+  $("selNone").onclick = () => { selected.clear(); syncChecks(); draw(); };
+  $("selCheap").onclick = () => { selected.clear(); airlineOrder.slice(0, 5).forEach(a => selected.add(a)); syncChecks(); draw(); };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  selectGroup(true);
+}
+
+function selectGroup(resetAirlines) {
+  group = DATA.groups[$("group").value];
+  // color follows the airline: slots go to airlines ordered by their lowest price in this group, fixed regardless of filters
+  const best = {};
+  group.rows.forEach(r => best[r[1]] = Math.min(best[r[1]] ?? Infinity, r[3]));
+  airlineOrder = Object.keys(best).sort((a, b) => best[a] - best[b] || a.localeCompare(b));
+  colorOf = {};
+  airlineOrder.forEach((a, i) => colorOf[a] = i < SLOTS ? `--s${i + 1}` : "--other");
+  if (resetAirlines) { selected.clear(); airlineOrder.slice(0, 5).forEach(a => selected.add(a)); }
+  const box = $("airlines"); box.innerHTML = "";
+  airlineOrder.forEach(a => {
+    const lab = document.createElement("label");
+    lab.innerHTML = `<input type="checkbox"><span class="sw"></span><span></span>`;
+    lab.querySelector(".sw").style.background = `var(${colorOf[a]})`;
+    lab.querySelector("span:last-child").textContent = `${a}（最低 ${fmtNum(best[a])}）`;
+    const cb = lab.querySelector("input"); cb.dataset.airline = a; cb.checked = selected.has(a);
+    cb.onchange = () => { cb.checked ? selected.add(a) : selected.delete(a); draw(); };
+    box.appendChild(lab);
+  });
+  const extra = document.createElement("label");
+  extra.innerHTML = `<input type="checkbox" id="showOverall" checked><span class="sw dot" style="background:var(--overall)"></span><span>所有航空公司最低價</span>`;
+  box.appendChild(extra);
+  const thr = document.createElement("label");
+  thr.innerHTML = `<input type="checkbox" id="showThr" checked><span class="sw dash"></span><span>警示門檻（平均 − ${DATA.settings.z_threshold}σ）</span>`;
+  box.appendChild(thr);
+  $("showOverall").onchange = draw; $("showThr").onchange = draw;
+  const days = group.rows.map(r => dayStr(r[0])).sort();
+  $("from").min = $("to").min = days[0]; $("from").max = $("to").max = days[days.length - 1];
+  setRange(document.querySelector("[data-range][aria-pressed=true]")?.dataset.range || "all");
+}
+
+function syncChecks() { document.querySelectorAll("#airlines input[data-airline]").forEach(cb => cb.checked = selected.has(cb.dataset.airline)); }
+function pressRange(v) { document.querySelectorAll("[data-range]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.range === v))); }
+
+function setRange(v) {
+  pressRange(v);
+  const days = group.rows.map(r => dayStr(r[0])).sort();
+  const last = days[days.length - 1];
+  if (v === "all") { state.from = days[0]; state.to = last; }
+  else { const d = new Date(last); d.setDate(d.getDate() - Number(v) + 1); state.from = dayStr(d) < days[0] ? days[0] : dayStr(d); state.to = last; }
+  $("from").value = state.from; $("to").value = state.to;
+  draw();
+}
+
+// per run: cheapest row overall, and cheapest row per airline
+function aggregate() {
+  const runs = {};
+  group.rows.forEach(r => {
+    const run = runs[r[0]] ??= { overall: null, byAirline: {} };
+    if (!run.overall || r[3] < run.overall[3]) run.overall = r;
+    const cur = run.byAirline[r[1]];
+    if (!cur || r[3] < cur[3]) run.byAirline[r[1]] = r;
+  });
+  return Object.keys(runs).sort().map(t => ({ t, ...runs[t] }));
+}
+
+// same rule as the alert: previous runs' cheapest price, last N samples, mean − z·σ (population σ)
+function thresholds(runs) {
+  const { min_samples, history_window, z_threshold } = DATA.settings;
+  return runs.map((run, i) => {
+    const win = runs.slice(Math.max(0, i - history_window), i).map(r => r.overall[3]);
+    if (win.length < min_samples) return null;
+    const mean = win.reduce((a, b) => a + b, 0) / win.length;
+    const sd = Math.sqrt(win.reduce((a, b) => a + (b - mean) ** 2, 0) / win.length);
+    return mean - z_threshold * sd;
+  });
+}
+
+function hover(r, label) {
+  const cur = group.currency;
+  return `<b>${esc(label)}</b><br>航班 ${esc(r[2])}${r[6] ? `（轉機 ${r[6]} 次）` : "（直飛）"}<br>每人 ${cur} ${fmtNum(r[3])}` +
+    (r[5] > 1 ? `<br>${r[5]} 人合計 ${cur} ${fmtNum(r[4])}` : "") +
+    `<br>${group.return_date ? "來回" : "單程"}｜抓取 ${fmtTime(r[0])}<extra></extra>`;
+}
+
+function draw() {
+  if (!group) return;
+  const all = aggregate();
+  const thr = thresholds(all);
+  const inRange = (t) => (!state.from || dayStr(t) >= state.from) && (!state.to || dayStr(t) <= state.to);
+  const idx = all.map((_, i) => i).filter(i => inRange(all[i].t));
+  const runs = idx.map(i => all[i]);
+  const x = runs.map(r => new Date(r.t));
+  const traces = [];
+
+  airlineOrder.filter(a => selected.has(a)).forEach(a => {
+    const pts = runs.map(r => r.byAirline[a] || null);
+    traces.push({
+      type: "scatter", mode: "lines+markers", name: a, connectgaps: false,
+      x, y: pts.map(p => p ? p[3] : null),
+      line: { color: css(colorOf[a]), width: 2 },
+      marker: { size: 8, color: css(colorOf[a]), line: { color: css("--surface-1"), width: 2 } },
+      hovertemplate: pts.map(p => p ? hover(p, a) : ""),
+    });
+  });
+  if ($("showOverall")?.checked) {
+    traces.push({
+      type: "scatter", mode: "markers", name: "所有航空公司最低價",
+      x, y: runs.map(r => r.overall[3]),
+      marker: { size: 9, symbol: "circle-open", color: css("--overall"), line: { width: 2 } },
+      hovertemplate: runs.map(r => hover(r.overall, `最低價：${r.overall[1]}`)),
+    });
+  }
+  const t = idx.map(i => thr[i]);
+  const haveThr = t.some(v => v !== null);
+  if ($("showThr")?.checked && haveThr) {
+    traces.push({
+      type: "scatter", mode: "lines", name: `警示門檻（平均 − ${DATA.settings.z_threshold}σ）`,
+      x, y: t, connectgaps: false, line: { color: css("--threshold"), width: 2, dash: "dash", shape: "hv" },
+      hovertemplate: t.map((v, i) => v === null ? "" : `<b>警示門檻</b><br>${group.currency} ${fmtNum(v)}（每人）<br>${fmtTime(runs[i].t)}<extra></extra>`),
+    });
+  }
+
+  const n = all.length, need = DATA.settings.min_samples;
+  $("note").textContent = `本航線共 ${n} 次抓取，目前範圍內 ${runs.length} 次。` +
+    (haveThr ? "虛線為當時的警示門檻，價格落到虛線以下就會開 Issue 通知。" : `警示門檻需要累積 ${need} 次抓取才會出現（目前 ${n} 次）。`) +
+    (selected.size === 0 ? " 請至少勾選一家航空公司。" : "");
+
+  const text = css("--text-primary"), sub = css("--text-secondary"), grid = css("--grid");
+  const layout = {
+    paper_bgcolor: css("--surface-1"), plot_bgcolor: css("--surface-1"),
+    font: { family: getComputedStyle(document.querySelector(".viz-root")).fontFamily, color: text, size: 13 },
+    margin: { l: 70, r: 20, t: 10, b: 50 },
+    hovermode: "closest", hoverlabel: { bgcolor: css("--surface-1"), bordercolor: css("--line"), font: { color: text } },
+    xaxis: { title: { text: "抓取時間（台灣時間）", font: { color: sub } }, type: "date", gridcolor: grid, linecolor: css("--line"),
+             tickformat: "%m/%d %H:%M", tickfont: { color: sub }, zeroline: false },
+    yaxis: { title: { text: `每人票價（${group.currency}）`, font: { color: sub } }, gridcolor: grid, linecolor: css("--line"),
+             tickformat: ",.0f", tickfont: { color: sub }, zeroline: false, rangemode: "normal" },
+    legend: { orientation: "h", y: -0.2, font: { color: text } },
+    showlegend: true,
+  };
+  // Plotly shows dates in the browser's local time; shift to Taipei so the axis matches the labels
+  const offset = (new Date().getTimezoneOffset() + 480) * 60000;
+  traces.forEach(tr => tr.x = tr.x.map(d => new Date(d.getTime() + offset)));
+  if (runs.length === 1) {  // a single run: give the lone point some room instead of repeating one tick
+    const c = new Date(runs[0].t).getTime() + offset;
+    layout.xaxis.range = [new Date(c - 6 * 3600e3), new Date(c + 6 * 3600e3)];
+  }
+  Plotly.react("chart", traces, layout, { responsive: true, displaylogo: false, locale: "zh-TW",
+    modeBarButtonsToRemove: ["lasso2d", "select2d"] });
+  drawTable(runs);
+}
+
+function drawTable(runs) {
+  const rows = [];
+  runs.forEach(r => airlineOrder.filter(a => selected.has(a) && r.byAirline[a]).forEach(a => rows.push(r.byAirline[a])));
+  rows.sort((a, b) => b[0].localeCompare(a[0]) || a[3] - b[3]);
+  const cur = group.currency;
+  $("table").innerHTML = `<thead><tr><th>抓取時間</th><th>航空公司</th><th>航班</th><th class="num">每人（${cur}）</th><th class="num">合計（${cur}）</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td>${fmtTime(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td class="num">${fmtNum(r[3])}</td><td class="num">${fmtNum(r[4])}</td></tr>`).join("") +
+    "</tbody>";
+}
+
+init();
+</script>
+</body>
+</html>
