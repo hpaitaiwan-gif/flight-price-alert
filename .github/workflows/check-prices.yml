@@ -2,7 +2,7 @@ name: Check flight prices
 
 on:
   schedule:
-    - cron: "0 */4 * * *"   # 每 4 小時（UTC 0,4,8,12,16,20 點 = 台灣 8,12,16,20,0,4 點）
+    - cron: "17 */4 * * *"  # 每 4 小時的第 17 分（UTC 0,4,8,12,16,20 點 = 台灣 8,12,16,20,0,4 點）；避開整點較不會被 GitHub 略過
   workflow_dispatch:         # 可在 Actions 頁面手動執行
     inputs:
       dry_run:
